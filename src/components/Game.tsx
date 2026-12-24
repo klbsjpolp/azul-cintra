@@ -6,7 +6,7 @@ import {
   executeResetAction,
   getAccessibleBands,
   getAvailableMatchingSpaces,
-  isRoundOver,
+  getTurnStep,
   prepareNextRound
 } from '../utils/gameLogic';
 import { calculateAIMove } from '../utils/aiLogic';
@@ -14,38 +14,42 @@ import Factory from './Factory';
 import Center from './Center';
 import PlayerBoard from './PlayerBoard';
 
+const AI_TURN_DELAY_MS = 1000;
+const NEXT_ROUND_DELAY_MS = 1500;
 
 export const Game: React.FC = () => {
   const [gameState, setGameState] = useState<GameState>(() => initializeGame());
   const [selectedSource, setSelectedSource] = useState<Source | null>(null);
   const [selectedColor, setSelectedColor] = useState<TileColor | null>(null);
   const [selectedBand, setSelectedBand] = useState<number | null>(null);
-  const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [gameMessage, setGameMessage] = useState<string>('');
+
+  const turnStep = getTurnStep(gameState);
+  const isHumanTurn = turnStep === 'human';
 
   // Handle factory tile selection
   const handleFactoryTileSelect = useCallback((color: TileColor, factoryId: number) => {
-    if (gameState.currentPlayer !== 'human' || isProcessingAI) return;
+    if (!isHumanTurn) return;
     
     setSelectedSource({ type: 'factory', id: factoryId });
     setSelectedColor(color);
     setSelectedBand(null);
     setGameMessage(`Selected ${color} tiles from factory ${factoryId + 1}. Choose a pattern band.`);
-  }, [gameState.currentPlayer, isProcessingAI]);
+  }, [isHumanTurn]);
 
   // Handle center tile selection
   const handleCenterTileSelect = useCallback((color: TileColor) => {
-    if (gameState.currentPlayer !== 'human' || isProcessingAI) return;
+    if (!isHumanTurn) return;
     
     setSelectedSource({ type: 'center' });
     setSelectedColor(color);
     setSelectedBand(null);
     setGameMessage(`Selected ${color} tiles from center. Choose a pattern band.`);
-  }, [gameState.currentPlayer, isProcessingAI]);
+  }, [isHumanTurn]);
 
   // Handle pattern band selection
   const handleBandSelect = useCallback((bandColumn: number) => {
-    if (gameState.currentPlayer !== 'human' || isProcessingAI) return;
+    if (!isHumanTurn) return;
 
     // Handle reset glazier action
     if (bandColumn === 0) {
@@ -64,7 +68,6 @@ export const Game: React.FC = () => {
       setSelectedSource(null);
       setSelectedColor(null);
       setSelectedBand(null);
-      setGameMessage('Glazier reset. AI turn.');
       return;
     }
 
@@ -107,23 +110,13 @@ export const Game: React.FC = () => {
       setSelectedSource(null);
       setSelectedColor(null);
       setSelectedBand(null);
-      setGameMessage('Move completed. AI turn.');
     } else {
       setSelectedBand(bandColumn);
       setGameMessage(`Selected band ${bandColumn}. Choose tiles from factories or center.`);
     }
-  }, [gameState, selectedSource, selectedColor, isProcessingAI]);
+  }, [gameState, selectedSource, selectedColor, isHumanTurn]);
 
-  // Process AI turn
-  const processAITurn = useCallback(async () => {
-    if (gameState.currentPlayer !== 'ai' || isProcessingAI) return;
-
-    setIsProcessingAI(true);
-    setGameMessage('AI is thinking...');
-
-    // Add delay for better UX
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
+  const playAITurn = useCallback(() => {
     try {
       const aiAction = calculateAIMove(gameState);
       let newState;
@@ -142,33 +135,25 @@ export const Game: React.FC = () => {
       setGameMessage('AI encountered an error. Skipping turn.');
       setGameState({ ...gameState, currentPlayer: 'human' });
     }
+  }, [gameState]);
 
-    setIsProcessingAI(false);
-  }, [gameState, isProcessingAI]);
+  const startNextRound = useCallback(() => {
+    const newState = prepareNextRound(gameState);
+    setGameState(newState);
+    setGameMessage(`Round ${newState.round} started!`);
+  }, [gameState]);
 
-  // Check for round/game end
+  // Schedule the steps the human doesn't play; a new state cancels a pending one
   useEffect(() => {
-    if (isRoundOver(gameState)) {
-      if (gameState.round >= 6) {
-        setGameMessage('Game Over! Calculating final scores...');
-        setGameState({ ...gameState, gamePhase: 'gameEnd' });
-      } else {
-        setGameMessage(`Round ${gameState.round} complete. Starting round ${gameState.round + 1}...`);
-        setTimeout(() => {
-          const newState = prepareNextRound(gameState);
-          setGameState(newState);
-          setGameMessage(`Round ${newState.round} started!`);
-        }, 1500);
-      }
+    if (turnStep === 'ai') {
+      const timer = setTimeout(playAITurn, AI_TURN_DELAY_MS);
+      return () => clearTimeout(timer);
     }
-  }, [gameState.round, gameState.factories, gameState.centerTiles, gameState.gamePhase, gameState]);
-
-  // Process AI turn when it's AI's turn
-  useEffect(() => {
-    if (gameState.currentPlayer === 'ai' && !isProcessingAI && gameState.gamePhase === 'playing') {
-      processAITurn();
+    if (turnStep === 'nextRound') {
+      const timer = setTimeout(startNextRound, NEXT_ROUND_DELAY_MS);
+      return () => clearTimeout(timer);
     }
-  }, [gameState.currentPlayer, gameState.gamePhase, processAITurn, isProcessingAI]);
+  }, [turnStep, playAITurn, startNextRound]);
 
   // Reset game
   const resetGame = useCallback(() => {
@@ -179,7 +164,12 @@ export const Game: React.FC = () => {
     setGameMessage('New game started!');
   }, []);
 
-  const isHumanTurn = gameState.currentPlayer === 'human' && !isProcessingAI;
+  const turnMessages = {
+    human: gameMessage || 'Select tiles from factories or center, then choose a pattern band.',
+    ai: 'AI is thinking...',
+    nextRound: `Round ${gameState.round} complete. Starting round ${gameState.round + 1}...`,
+    gameOver: 'Game Over! Calculating final scores...',
+  };
 
   // noinspection SqlNoDataSourceInspection
   return (
@@ -206,7 +196,7 @@ export const Game: React.FC = () => {
 
         {/* Game message */}
         <div className="bg-dark-surface border border-gray-600 rounded-lg p-3 text-center">
-          <p className="text-gold-accent">{gameMessage || 'Select tiles from factories or center, then choose a pattern band.'}</p>
+          <p className="text-gold-accent">{turnMessages[turnStep]}</p>
         </div>
       </div>
 

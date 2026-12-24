@@ -440,3 +440,12 @@ export const calculateEndGameBonus = (board: PlayerBoard): EndGameBonus => {
 export const isGameOver = (gameState: GameState): boolean => {
   return gameState.round > 6 || gameState.gamePhase === 'gameEnd';
 };
+
+export type TurnStep = 'human' | 'ai' | 'nextRound' | 'gameOver';
+
+// Who or what has to act next
+export const getTurnStep = (gameState: GameState): TurnStep => {
+  if (isGameOver(gameState)) return 'gameOver';
+  if (isRoundOver(gameState)) return gameState.round >= 6 ? 'gameOver' : 'nextRound';
+  return gameState.currentPlayer;
+};
