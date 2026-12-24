@@ -19,10 +19,5 @@ export default tseslint.config([
       ecmaVersion: 2020,
       globals: globals.browser,
     },
-    rules: {
-      // Game.tsx drives AI turns and round ends from effects; keep this visible
-      // without failing CI until that flow is reworked.
-      'react-hooks/set-state-in-effect': 'warn',
-    },
   },
 ])
