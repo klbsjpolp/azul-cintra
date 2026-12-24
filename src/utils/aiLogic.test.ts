@@ -63,7 +63,7 @@ describe('AI Logic - Pattern Strips', () => {
 
   it('returns a valid move shape', () => {
     const gameState = initializeGame();
-    const move = calculateAIMove(gameState, 'medium');
+    const move = calculateAIMove(gameState);
 
     expect(move).toBeDefined();
     expect(['draft', 'reset']).toContain(move.type);
